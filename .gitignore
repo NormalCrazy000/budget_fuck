@@ -46,3 +46,6 @@ app.*.map.json
 
 # Claude Code local settings
 .claude/
+
+# Trivy, downloaded by scripts/security_scan.sh
+/.tools/

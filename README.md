@@ -144,6 +144,24 @@ flutter test
 flutter test integration_test/ -d linux
 ```
 
+### Security scan
+
+```bash
+./scripts/security_scan.sh
+```
+
+Uses [Trivy](https://trivy.dev) to look for known vulnerabilities in the Dart dependencies (`pubspec.lock`) and for secrets in the repository. It fails on any secret found or signing file (`key.properties`, `*.jks`, `*.keystore`, `*.p12`, `*.pfx`) and on HIGH or CRITICAL vulnerabilities. CI runs the same script on every push and pull request to `main`, and once a week.
+
+The first run downloads Trivy into `.tools/` and checks its checksum; nothing is installed in the system. Only Linux x86_64 is supported. Android/Gradle dependencies, commit and tag messages, and some file types (binary files, `.svg`) are **not** scanned.
+
+To also check for secrets before every `git push`, enable the hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hook checks the files changed by every commit being pushed. `git push --no-verify` skips it. Git ignores it, without a warning, on branches that do not contain `.githooks/`.
+
 ## Tech stack
 
 | | |

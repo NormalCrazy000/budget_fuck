@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stops a push that contains a secret or a signing file, or that cannot be checked.
+# Enable it once per clone: git config core.hooksPath .githooks
+
+if ! ./scripts/security_scan.sh --pre-push "$1"; then
+  echo "Push stopped by .githooks/pre-push. To skip the check on purpose: git push --no-verify" >&2
+  exit 1
+fi

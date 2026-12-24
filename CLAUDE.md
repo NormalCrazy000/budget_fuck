@@ -106,6 +106,11 @@ flutter test integration_test/templates_test.dart -d linux
 flutter test integration_test/delete_confirmation_test.dart -d linux
 flutter test integration_test/language_test.dart -d linux
 
+# Security scan: vulnerabilities in pubspec.lock + secrets (Linux x86_64 only)
+./scripts/security_scan.sh
+./scripts/security_scan_test.sh          # tests of the script and of the pre-push hook
+git config core.hooksPath .githooks      # enable the pre-push hook, once per clone
+
 # Release build
 flutter build linux --release
 flutter build apk --release
@@ -178,6 +183,7 @@ chore(release): release tasks
   2. check its CI status (`/commits/<sha>/check-runs`) and run `flutter analyze` + `flutter test` locally on it
   3. explain to the user in plain terms what it does and the risk, and recommend merge / close / wait. The report must always identify the PR exactly: **number, exact title, link and analyzed commit SHA** (e.g. "PR #7 — `chore: bump the dart-minor-patch group with 2 updates` — https://github.com/NormalCrazy000/budget_fuck/pull/7 — commit `0d6043b`"), so the user can find it on GitHub
   4. the user merges approved PRs **by hand on GitHub** ("Rebase and merge"); then Claude runs `git pull` on `main` before running `release.sh`. Included changes go in the release notes if they matter to app users
+- Security scan before a release: before tagging, Claude runs `./scripts/security_scan.sh` and checks that the last `security.yml` run on `main` is green and recent
 - Release notes: before a release, Claude reads the commits since the last tag and writes user-facing notes in **English** (`## What's new`, `## Fixes`; only what changes for app users, no chore/ci/docs), shows them to the user for approval, saves them in the scratchpad and passes the file to `release.sh`
 
 ## Main dependencies
@@ -265,6 +271,8 @@ GitHub Actions `.github/workflows/ci.yml` runs on every push and pull request to
 `flutter pub get` → `build_runner` → `flutter analyze` (infos are fatal) → `flutter test`.
 Integration tests use `print` for step progress and opt out of `avoid_print` with `// ignore_for_file`.
 
+GitHub Actions `.github/workflows/security.yml` runs `scripts/security_scan.sh` on every push and pull request to `main`, once a week and by hand. It does not block releases by itself. GitHub can suspend the weekly run after 60 days without activity in the repository.
+
 Dependabot (`.github/dependabot.yml`) opens monthly PRs to `main` for pub packages (minor/patch grouped) and GitHub Actions.
 
 GitHub Actions `.github/workflows/flutter_ci.yml` triggers on push of a `v*` tag:
@@ -277,6 +285,14 @@ GitHub Actions `.github/workflows/flutter_ci.yml` triggers on push of a `v*` tag
 7. `flutter build apk --release`
 8. Check APK signature: if the SHA-256 fingerprint of the APK certificate differs from the repository variable `RELEASE_CERT_SHA256`, the workflow fails and publishes nothing (exceptions: see "Release signing")
 9. Creates a GitHub Release with the APK attached and auto-generated release notes
+
+## Security scan
+
+- `scripts/security_scan.sh` downloads Trivy into `.tools/` (git-ignored), pinned by version and SHA-256. **Do not use `trivy-action` or `setup-trivy`**: their tags were hijacked in March 2026
+- It fails on any secret found, on signing files (`key.properties`, `*.jks`, `*.keystore`, `*.p12`, `*.pfx`: matched by name, Trivy does not recognise them), on a missing or invalid `pubspec.lock` and on HIGH/CRITICAL vulnerabilities; lower ones are only printed. Not scanned: Android/Gradle dependencies, commit and tag messages, file types skipped by Trivy (binary files, `.svg`)
+- `.githooks/pre-push` checks secrets and signing files in every commit being pushed, and stops the push if Trivy cannot run. Git ignores it on branches without `.githooks/`
+- Exceptions go in `.trivyignore.yaml` (create it when needed), each with `statement` (reason) and `expired_at`: the script does not check them, so review them by hand. For secrets write paths as `**/<path>`. `trivy.yaml`, `.trivyignore` and `TRIVY_*` variables are ignored on purpose
+- Updating Trivy is manual (Dependabot does not see it): change `TRIVY_VERSION` and `TRIVY_SHA256` together, choosing a release at least two weeks old with no published advisory affecting it, then run `scripts/security_scan_test.sh`
 
 ## Release signing
 
