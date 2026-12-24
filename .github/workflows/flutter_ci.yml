@@ -57,12 +57,12 @@ jobs:
       #    are mandatory (an APK signed with a different key cannot update the
       #    installed version); otherwise, without secrets, the build goes on
       #    with the debug key (e.g. in forks).
+      #    The keystore is PKCS12: one password for both the file and the key.
+      #    The alias is not secret and is always "release".
       - name: Setup release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             if [ "${{ vars.REQUIRE_RELEASE_SIGNING }}" = "true" ]; then
@@ -72,21 +72,61 @@ jobs:
             echo "::warning::Signing secrets not set: the APK will be signed with the debug key"
             exit 0
           fi
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::KEYSTORE_BASE64 is set but KEYSTORE_PASSWORD is missing"
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
           # In key.properties "\" is an escape character: double it
           esc() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
           {
             echo "storeFile=release.jks"
             echo "storePassword=$(esc "$KEYSTORE_PASSWORD")"
-            echo "keyAlias=$(esc "$KEY_ALIAS")"
-            echo "keyPassword=$(esc "$KEY_PASSWORD")"
+            echo "keyAlias=release"
+            echo "keyPassword=$(esc "$KEYSTORE_PASSWORD")"
           } > android/key.properties
 
       # 8. Build the release APK
       - name: Build APK
         run: flutter build apk --release
 
-      # 9. Create a GitHub Release and attach the APK
+      # 9. Check who signed the APK before publishing it. The expected SHA-256
+      #    fingerprint is the repository variable RELEASE_CERT_SHA256 (public
+      #    data), so forks can sign with their own key without editing this file.
+      - name: Check APK signature
+        env:
+          EXPECTED: ${{ vars.RELEASE_CERT_SHA256 }}
+          REQUIRED: ${{ vars.REQUIRE_RELEASE_SIGNING }}
+        run: |
+          if [ ! -f android/key.properties ]; then
+            echo "Signed with the debug key: signature check skipped"
+            exit 0
+          fi
+          build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          # Not piped: a failure of apksigner must stop the step
+          certs=$("$build_tools/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)
+          actual=$(printf '%s\n' "$certs" | sed -n 's/.*certificate SHA-256 digest: //p')
+          if ! [[ "$actual" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Cannot read the certificate fingerprint of the APK"
+            exit 1
+          fi
+          echo "APK certificate SHA-256: $actual"
+          if [ -z "$EXPECTED" ]; then
+            if [ "$REQUIRED" = "true" ]; then
+              echo "::error::Variable RELEASE_CERT_SHA256 missing: cannot check who signed the APK"
+              exit 1
+            fi
+            echo "::warning::Variable RELEASE_CERT_SHA256 not set: APK signature not checked"
+            exit 0
+          fi
+          # keytool prints AA:BB:..., apksigner prints aabb...
+          expected=$(printf '%s' "$EXPECTED" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::The APK is signed with an unexpected key (expected $expected, found $actual)"
+            exit 1
+          fi
+
+      # 10. Create a GitHub Release and attach the APK
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
