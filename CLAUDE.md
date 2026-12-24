@@ -275,14 +275,17 @@ GitHub Actions `.github/workflows/flutter_ci.yml` triggers on push of a `v*` tag
 5. Read the release notes from the annotated tag message (used as the GitHub Release body, followed by GitHub's "Full Changelog" link)
 6. Rebuild `android/app/release.jks` + `android/key.properties` from GitHub Secrets
 7. `flutter build apk --release`
-8. Creates a GitHub Release with the APK attached and auto-generated release notes
+8. Check APK signature: if the SHA-256 fingerprint of the APK certificate differs from the repository variable `RELEASE_CERT_SHA256`, the workflow fails and publishes nothing (exceptions: see "Release signing")
+9. Creates a GitHub Release with the APK attached and auto-generated release notes
 
 ## Release signing
 
 - `android/app/build.gradle.kts` reads `android/key.properties`; if missing, release builds fall back to the debug key
 - `key.properties`, `*.jks` and `*.keystore` are git-ignored (`android/.gitignore`) — **never commit them, never write real values in docs or code**
-- CI secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
+- CI secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`. The keystore is PKCS12 (one password for both file and key) and its alias is always `release`
+- CI variable `RELEASE_CERT_SHA256`: expected SHA-256 fingerprint of the signing certificate (public; case and colons are ignored). The check is skipped for debug-signed builds
 - `key.properties` is a Java properties file: `\` is an escape character and must be doubled. The workflow escapes secret values when writing it; do the same when creating it by hand
-- If the repository variable `REQUIRE_RELEASE_SIGNING` is `true` (set on the official repo), the workflow **fails** when the secrets are missing, to avoid publishing a debug-signed APK; without it (e.g. forks) it falls back to debug signing with a warning
-- The keystore must stay the same forever: a different key means users cannot update over the installed app (they would have to uninstall and lose their local Hive data). Keep an off-machine backup of the keystore and its passwords
-- To rotate the CI secrets: `base64 -w0 <keystore>.jks` → update `KEYSTORE_BASE64` in *Settings → Secrets and variables → Actions*
+- If the repository variable `REQUIRE_RELEASE_SIGNING` is `true` (set on the official repo), the workflow **fails** when the secrets or `RELEASE_CERT_SHA256` are missing, to avoid publishing a debug-signed or unchecked APK; without it (e.g. forks) it goes on with a warning
+- The keystore must stay the same forever: a different key means users cannot update over the installed app (they would have to uninstall and lose their local Hive data). The keystore and its password are backed up in KeePass
+- v3.0.0 is the first release signed with the current key: the original one had no backup. Updating from v2.8.0 or earlier needs backup export, uninstall, install, import (see `README.md`)
+- To rotate the CI secrets: `base64 -w0 <keystore>.jks` → update `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` in *Settings → Secrets and variables → Actions*

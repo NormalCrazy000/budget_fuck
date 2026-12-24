@@ -33,6 +33,15 @@ All data is stored locally on the device — no account, no cloud, no tracking.
 
 The latest Android APK is available on the [Releases page](https://github.com/NormalCrazy000/budget_fuck/releases/latest).
 
+### Updating from v2.8.0 or earlier
+
+Since v3.0.0 the app is signed with a new key, so Android cannot install it over an older version. Move your data once with a backup:
+
+1. In the old version, open **Settings → Backup & restore** (up to v2.7.0: the backup icon on the home screen, **Backup & Ripristino**) and export a backup.
+2. Check that the file exists outside the app (e.g. in Download or Drive): uninstalling the app deletes its data.
+3. Uninstall the old version and install v3.0.0 or later.
+4. Open **Settings → Backup & restore**, import the file and choose **Replace all**.
+
 ## Supported platforms
 
 Budget Tracker is designed primarily for **Android**. The other platforms come from the Flutter project template and are kept for convenience, but are not actively maintained.
@@ -85,20 +94,22 @@ If you fork the project and want to distribute your own APK, create **your own**
 1. Generate a keystore (outside the repository):
 
    ```bash
-   keytool -genkey -v -keystore ~/keys/release.jks \
-     -keyalg RSA -keysize 2048 -validity 10000 -alias release
+   keytool -genkeypair -storetype PKCS12 -keystore ~/keys/release.jks \
+     -alias release -keyalg RSA -keysize 4096 -validity 10000
    ```
+
+   A PKCS12 keystore has a single password, used for both the file and the key.
 
 2. Create `android/key.properties` (already git-ignored — never commit it):
 
    ```properties
    storeFile=/home/you/keys/release.jks
-   storePassword=your-store-password
+   storePassword=your-password
    keyAlias=release
-   keyPassword=your-key-password
+   keyPassword=your-password
    ```
 
-   `storeFile` can be absolute or relative to `android/app/`. In this file `\` is an escape character: if a password contains a backslash, write it twice (`\\`). The CI workflow does this automatically.
+   `storeFile` can be absolute or relative to `android/app/`. In this file `\` is an escape character: if the password contains a backslash, write it twice (`\\`). The CI workflow does this automatically.
 
 3. Build with `flutter build apk --release` — the release signing config is picked up automatically.
 
@@ -110,10 +121,18 @@ The release workflow rebuilds the keystore from these repository secrets (*Setti
 |--------|-------|
 | `KEYSTORE_BASE64` | the keystore file, base64-encoded: `base64 -w0 ~/keys/release.jks` |
 | `KEYSTORE_PASSWORD` | keystore password |
-| `KEY_ALIAS` | key alias |
-| `KEY_PASSWORD` | key password |
 
-Without these secrets the workflow still runs, signing the APK with the debug key and emitting a warning. To make missing secrets a hard failure instead, add the repository variable `REQUIRE_RELEASE_SIGNING` = `true` (*Settings → Secrets and variables → Actions → Variables*).
+The key alias must be `release`.
+
+Before publishing, the workflow also checks who signed the APK. Add the repository variable `RELEASE_CERT_SHA256` (same page, *Variables* tab) with the SHA-256 fingerprint of your certificate, printed by:
+
+```bash
+keytool -list -v -keystore ~/keys/release.jks
+```
+
+If the fingerprint of the APK is different, the workflow fails and publishes nothing. Without the variable it only emits a warning.
+
+Without the two secrets the workflow still runs, signing the APK with the debug key and emitting a warning. To make missing secrets, or a missing `RELEASE_CERT_SHA256`, a hard failure instead, add the repository variable `REQUIRE_RELEASE_SIGNING` = `true`.
 
 ## Testing
 
